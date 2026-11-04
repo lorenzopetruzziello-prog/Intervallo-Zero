@@ -25,6 +25,11 @@
     <h1>Intervallo Zero</h1>
   </header>
 
+  <div class="tabs" role="tablist" aria-label="Sezione">
+    <button type="button" class="tab" id="tabTimer" role="tab" aria-selected="true" aria-controls="panelTimer">Timer</button>
+    <button type="button" class="tab" id="tabSwim" role="tab" aria-selected="false" aria-controls="panelSwim">Nuoto</button>
+  </div>
+
   <section class="total" aria-label="Riepilogo">
     <button type="button" class="pick" id="openLib" aria-haspopup="dialog" aria-label="Cambia allenamento">
       <span class="pick-name" id="sumName">Tabata</span>
@@ -32,16 +37,35 @@
     </button>
     <b id="sumTotal">04:00</b>
     <p id="sumInfo">8 round · 20s lavoro / 10s riposo</p>
+    <div class="strip sum-strip" id="sumStrip" aria-hidden="true" hidden></div>
+    <ul class="sum-zones" id="sumZones" hidden></ul>
   </section>
 
-  <section class="group">
-    <span class="label">Tempi</span>
-    <div class="rows" id="rowsTime"></div>
-  </section>
-  <section class="group">
-    <span class="label">Ripetizioni</span>
-    <div class="rows" id="rowsReps"></div>
-  </section>
+  <div class="panel" id="panelTimer" role="tabpanel" aria-labelledby="tabTimer">
+    <section class="group">
+      <span class="label">Tempi</span>
+      <div class="rows" id="rowsTime"></div>
+    </section>
+    <section class="group">
+      <span class="label">Ripetizioni</span>
+      <div class="rows" id="rowsReps"></div>
+    </section>
+  </div>
+
+  <div class="panel" id="panelSwim" role="tabpanel" aria-labelledby="tabSwim" hidden>
+    <section class="group">
+      <span class="label">Partenza</span>
+      <div class="rows" id="rowsSwim"></div>
+    </section>
+    <section class="group">
+      <span class="label">Serie in coda</span>
+      <ol class="series" id="seriesList"></ol>
+      <button type="button" class="add-series" id="addSeries">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg><span id="addSeriesText">Aggiungi serie in coda</span>
+      </button>
+    </section>
+  </div>
+
   <section class="group">
     <span class="label">Opzioni</span>
     <div class="rows">
@@ -82,8 +106,8 @@
     <div class="track" id="track" aria-hidden="true"></div>
 
     <div class="stats">
-      <div class="stat"><span class="label">Round</span><b id="statRound">0<small>/8</small></b></div>
-      <div class="stat"><span class="label">Ciclo</span><b id="statCycle">1<small>/1</small></b></div>
+      <div class="stat"><span class="label" id="statRoundLabel">Round</span><b id="statRound">0<small>/8</small></b></div>
+      <div class="stat"><span class="label" id="statCycleLabel">Ciclo</span><b id="statCycle">1<small>/1</small></b></div>
     </div>
 
     <div class="controls">
@@ -114,7 +138,7 @@
     <div class="sheet-body">
       <span class="label">Salvati</span>
       <ul class="list" id="savedList"></ul>
-      <span class="label">Predefiniti</span>
+      <span class="label" id="presetLabel">Predefiniti</span>
       <ul class="list" id="presetList"></ul>
     </div>
   </section>
