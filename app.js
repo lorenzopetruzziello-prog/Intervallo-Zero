@@ -29,6 +29,7 @@
 
   /* Swimming: a session is a queue of series, each with its own label. */
   var ZONES = [
+    { key: 've', name: 'Velocità',         color: '--z-ve' },
     { key: 'pa', name: 'Potenza aerobica', color: '--z-pa' },
     { key: 'so', name: 'Soglia',           color: '--z-so' },
     { key: 'ae', name: 'Aerobico',         color: '--z-ae' }
@@ -44,17 +45,18 @@
 
   var idSeq = 0;
   function newId() { idSeq += 1; return 'x' + Date.now().toString(36) + idSeq.toString(36); }
-  function zoneByKey(k) { for (var i = 0; i < ZONES.length; i++) if (ZONES[i].key === k) return ZONES[i]; return ZONES[2]; }
+  function zoneByKey(k) { for (var i = 0; i < ZONES.length; i++) if (ZONES[i].key === k) return ZONES[i]; return ZONES[3]; }
   function makeSeries(zone, rounds, work, rest, after) { return { id: newId(), zone: zone, rounds: rounds, work: work, rest: rest, after: after }; }
-  function defaultSwim() { return { prep: 10, series: [makeSeries('so', 5, 155, 20, 60), makeSeries('ae', 10, 165, 20, 60)] }; }
+  function defaultSwim() { return { prep: 10, series: [] }; }
+  function defaultDraft() { var d = makeSeries('ae', 5, 155, 20, 60); d.id = 'draft'; return d; }
   function cleanSeries(o) {
     o = o || {};
     function val(k, fallback) { return clampField(SWIM_FIELDS[k], o[k] != null ? o[k] : fallback); }
     return makeSeries(zoneByKey(o.zone).key, val('rounds', 5), val('work', 120), val('rest', 20), val('after', 60));
   }
   function cleanSwim(o) {
-    var list = o && Array.isArray(o.series) ? o.series.slice(0, MAX_SERIES).map(cleanSeries) : [];
-    if (!list.length) return defaultSwim();
+    if (!o || !Array.isArray(o.series)) return defaultSwim();
+    var list = o.series.slice(0, MAX_SERIES).map(cleanSeries);
     return { prep: clampField(SWIM_FIELDS.prep, o.prep != null ? o.prep : 10), series: list };
   }
 
@@ -62,6 +64,8 @@
     mode: 'timer',     // 'timer' | 'swim'
     cfg: Object.assign({}, PRESETS[0].cfg),
     swim: defaultSwim(),
+    swimDraft: defaultDraft(),  // the next series being prepared, not in the queue yet
+    swimDraftDirty: false,      // changed since the last time it was added
     sound: true,
     awake: true,
     saved: [],         // [{ id, name, cfg, used }] — the user's named workouts
@@ -81,6 +85,8 @@
       if (typeof s.awake === 'boolean') state.awake = s.awake;
       if (s.mode === 'swim') state.mode = 'swim';
       if (s.swim) state.swim = cleanSwim(s.swim);
+      if (s.swimDraft) { state.swimDraft = cleanSeries(s.swimDraft); state.swimDraft.id = 'draft'; }
+      state.swimDraftDirty = s.swimDraftDirty === true;
       if (Array.isArray(s.swimSaved)) {
         state.swimSaved = s.swimSaved.filter(function (w) { return w && typeof w.name === 'string' && w.cfg; }).slice(0, MAX_SAVED).map(function (w) {
           return { id: newId(), name: w.name.slice(0, 40), cfg: cleanSwim(w.cfg), used: Number(w.used) || 0 };
@@ -123,6 +129,7 @@
   // Swimming: every series runs its own laps, then the next one starts by itself.
   function buildSwimSchedule(swim) {
     var phases = [], t = 0, list = swim.series;
+    if (!list.length) return { phases: phases, total: 0 };
     function add(type, seconds, s, round, zone) {
       if (seconds <= 0) return;
       var ms = seconds * 1000;
@@ -266,7 +273,7 @@
     track: $('track'), statRound: $('statRound'), statCycle: $('statCycle'), playIcon: $('playIcon'), playBtn: $('playBtn'),
     statRoundLabel: $('statRoundLabel'), statCycleLabel: $('statCycleLabel'),
     panelTimer: $('panelTimer'), panelSwim: $('panelSwim'), tabTimer: $('tabTimer'), tabSwim: $('tabSwim'),
-    seriesList: $('seriesList'), addSeries: $('addSeries'), sumStrip: $('sumStrip'), sumZones: $('sumZones')
+    seriesList: $('seriesList'), addSeries: $('addSeries'), draftCard: $('draftCard'), draftBody: $('draftBody'), sumStrip: $('sumStrip'), sumZones: $('sumZones')
   };
   var ICON = {
     play: '<path d="M7 4.5v15L19.5 12z"/>',
@@ -341,7 +348,10 @@
   function paintSummary() {
     el.sumTotal.textContent = fmt(plan.total / 1000);
     el.sumName.textContent = currentName();
-    el.sumStrip.hidden = el.sumZones.hidden = !swimMode();
+    var noQueue = swimMode() && !state.swim.series.length;
+    el.sumStrip.hidden = el.sumZones.hidden = !swimMode() || noQueue;
+    $('saveBtn').disabled = noQueue;
+    if (noQueue) { el.sumInfo.textContent = 'Coda vuota'; return; }
     if (swimMode()) {
       el.sumInfo.textContent = state.swim.series.map(function (x) { return x.rounds + ' × ' + clockText(x.work); }).join(' · ');
       el.sumStrip.innerHTML = stripHTML(state.swim);
@@ -357,7 +367,10 @@
   /* ---- Swimming setup: a queue of series, each with its own label ----
      Stepper keys: "sw:prep" for the preparation, "sw:<series id>:<field>" for a series. */
   function clockText(sec) { return sec < 60 ? sec + 's' : Math.floor(sec / 60) + ':' + two(sec % 60); }
-  function seriesById(id) { return state.swim.series.filter(function (x) { return x.id === id; })[0] || null; }
+  function seriesById(id) {
+    if (id === 'draft') return state.swimDraft;
+    return state.swim.series.filter(function (x) { return x.id === id; })[0] || null;
+  }
   function swimTarget(key) {
     var part = key.split(':');
     if (part[1] === 'prep') return { obj: state.swim, f: SWIM_FIELDS.prep };
@@ -369,6 +382,7 @@
     t.obj[t.f.key] = clampField(t.f, parseField(t.f, v));
     var input = $('in-' + key);
     if (input) input.value = fieldText(t.f, t.obj[t.f.key]);
+    if (t.obj === state.swimDraft) state.swimDraftDirty = true;
     if (t.obj !== state.swim) paintSerieNumbers(t.obj);
     configChanged();
   }
@@ -379,10 +393,17 @@
     setSwimValue(key, s > 1 ? (dir > 0 ? Math.floor(cur / s) * s + s : Math.ceil(cur / s) * s - s) : cur + dir);
   }
   function serieSub(x) { return x.rounds + ' × ' + clockText(x.work) + ' · ' + fmt(seriesSeconds(x)); }
+  function rowSub(x) {
+    return x.rounds + ' × ' + clockText(x.work) + (x.rounds < 2 ? '' : x.rest ? ' · riposo ' + clockText(x.rest) : ' · senza riposo');
+  }
+  function afterText(x) { return x.after ? 'Recupero ' + clockText(x.after) : 'Subito la serie dopo'; }
   function paintSerieNumbers(x) {
-    var card = el.seriesList.querySelector('[data-id="' + x.id + '"]');
+    var draft = x === state.swimDraft;
+    var card = draft ? el.draftCard : el.seriesList.querySelector('[data-id="' + x.id + '"]');
     if (!card) return;
-    card.querySelector('.serie-sub').textContent = serieSub(x);
+    card.querySelector('.serie-sub').textContent = draft ? serieSub(x) : rowSub(x);
+    var gap = card.querySelector('.q-after');
+    if (gap) gap.textContent = afterText(x);
     var restRow = card.querySelector('[data-row="rest"]');
     if (restRow) restRow.classList.toggle('off', x.rounds < 2); // one lap: nothing to rest between
   }
@@ -402,36 +423,72 @@
   var ICON_UP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7.2 5.6 13.6 7 15l5-5 5 5 1.4-1.4z"/></svg>';
   var ICON_DOWN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16.8 18.4 10.4 17 9l-5 5-5-5-1.4 1.4z"/></svg>';
   var ICON_COPY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h11v13h-3v5H4V8h5zm2 2v3h6v6h1V5zM6 10v9h9v-9z"/></svg>';
-  function serieHTML(x, i, n) {
-    var z = zoneByKey(x.zone), k = 'sw:' + x.id + ':';
-    return '<li class="serie" data-id="' + x.id + '" style="--z: var(' + z.color + ')">' +
-      '<div class="serie-head">' +
-        '<div class="serie-title"><b>Serie ' + (i + 1) + '</b><span class="serie-sub">' + serieSub(x) + '</span></div>' +
-        '<div class="serie-acts">' +
-          '<button type="button" data-act="up" aria-label="Sposta su la serie ' + (i + 1) + '"' + (i === 0 ? ' disabled' : '') + '>' + ICON_UP + '</button>' +
-          '<button type="button" data-act="down" aria-label="Sposta giù la serie ' + (i + 1) + '"' + (i === n - 1 ? ' disabled' : '') + '>' + ICON_DOWN + '</button>' +
-          '<button type="button" data-act="copy" aria-label="Duplica la serie ' + (i + 1) + '"' + (n >= MAX_SERIES ? ' disabled' : '') + '>' + ICON_COPY + '</button>' +
-          '<button type="button" data-act="del" aria-label="Elimina la serie ' + (i + 1) + '"' + (n === 1 ? ' disabled' : '') + '>' + ICON_TRASH + '</button>' +
-        '</div>' +
-      '</div>' +
-      '<div class="zones" role="radiogroup" aria-label="Etichetta della serie ' + (i + 1) + '">' +
-        ZONES.map(function (o) {
-          return '<button type="button" class="zone" role="radio" data-zone="' + o.key + '" aria-checked="' + (o.key === x.zone) + '" style="--c: var(' + o.color + ')"><i></i><span>' + o.name + '</span></button>';
-        }).join('') +
-      '</div>' +
-      stepperHTML(k + 'rounds', SWIM_FIELDS.rounds, x.rounds) +
-      stepperHTML(k + 'work', Object.assign({}, SWIM_FIELDS.work, { color: z.color }), x.work, ' data-row="work"') +
+  function zonePicker(x, name) {
+    return '<div class="zones" role="radiogroup" aria-label="Etichetta ' + name + '">' +
+      ZONES.map(function (o) {
+        return '<button type="button" class="zone" role="radio" data-zone="' + o.key + '" aria-checked="' + (o.key === x.zone) + '" style="--c: var(' + o.color + ')"><i></i><span>' + o.name + '</span></button>';
+      }).join('') +
+    '</div>';
+  }
+  function seriesFields(x, i, showAfter) {
+    var k = 'sw:' + x.id + ':', z = zoneByKey(x.zone);
+    return stepperHTML(k + 'rounds', SWIM_FIELDS.rounds, x.rounds) +
+      stepperHTML(k + 'work', Object.assign({}, SWIM_FIELDS.work, { color: z.color }), x.work) +
       stepperHTML(k + 'rest', SWIM_FIELDS.rest, x.rest, ' data-row="rest"') +
-      (i < n - 1 ? stepperHTML(k + 'after', SWIM_FIELDS.after, x.after) : '') +
+      (showAfter ? stepperHTML(k + 'after', SWIM_FIELDS.after, x.after) : '');
+  }
+  // One line per series in the queue; tap it to change it.
+  var openSeries = null;
+  function serieHTML(x, i, n) {
+    var z = zoneByKey(x.zone), open = openSeries === x.id, name = 'della serie ' + (i + 1);
+    return '<li class="qitem" data-id="' + x.id + '" style="--z: var(' + z.color + ')">' +
+      '<div class="serie">' +
+        '<button type="button" class="q-row" data-act="toggle" aria-expanded="' + open + '">' +
+          '<span class="q-num">' + (i + 1) + '</span>' +
+          '<span class="q-text"><b>' + esc(z.name) + '</b><span class="serie-sub"></span></span>' +
+          '<span class="q-edit">' + (open ? 'Chiudi' : 'Modifica') + '</span>' +
+        '</button>' +
+        (open
+          ? zonePicker(x, name) + seriesFields(x, i, i < n - 1) +
+            '<div class="q-foot"><div class="serie-acts">' +
+              '<button type="button" data-act="up" aria-label="Sposta su la serie ' + (i + 1) + '"' + (i === 0 ? ' disabled' : '') + '>' + ICON_UP + '</button>' +
+              '<button type="button" data-act="down" aria-label="Sposta giù la serie ' + (i + 1) + '"' + (i === n - 1 ? ' disabled' : '') + '>' + ICON_DOWN + '</button>' +
+              '<button type="button" data-act="copy" aria-label="Duplica la serie ' + (i + 1) + '"' + (n >= MAX_SERIES ? ' disabled' : '') + '>' + ICON_COPY + '</button>' +
+              '<button type="button" data-act="del" aria-label="Elimina la serie ' + (i + 1) + '">' + ICON_TRASH + '</button>' +
+            '</div><button type="button" class="q-done" data-act="toggle">Fatto</button></div>'
+          : '') +
+      '</div>' +
+      (i < n - 1 ? '<div class="q-after"></div>' : '') +
     '</li>';
+  }
+  // The next series: it always carries the number it will get in the queue.
+  function renderDraft(refocus) {
+    var d = state.swimDraft, z = zoneByKey(d.zone), n = state.swim.series.length;
+    el.draftCard.style.setProperty('--z', 'var(' + z.color + ')');
+    el.draftBody.innerHTML =
+      '<div class="serie-head"><div class="serie-title"><b>Serie ' + (n + 1) + '</b><span class="serie-sub"></span></div></div>' +
+      zonePicker(d, 'della prossima serie') + seriesFields(d, n, true);
+    paintSerieNumbers(d);
+    if (!addFeedbackT) paintAddButton();
+    if (refocus) { var node = el.draftBody.querySelector(refocus); if (node) node.focus({ preventScroll: true }); }
+  }
+  var addFeedbackT = 0;
+  function paintAddButton() {
+    var full = state.swim.series.length >= MAX_SERIES;
+    el.addSeries.disabled = full;
+    $('addSeriesText').textContent = full ? 'Massimo ' + MAX_SERIES + ' serie' : 'Aggiungi in coda';
+    el.addSeries.classList.remove('added');
   }
   // refocus: CSS selector of the control to focus after the list is redrawn.
   function renderSwim(refocus) {
     var list = state.swim.series;
-    el.seriesList.innerHTML = list.map(function (x, i) { return serieHTML(x, i, list.length); }).join('');
+    el.seriesList.innerHTML = list.length
+      ? list.map(function (x, i) { return serieHTML(x, i, list.length); }).join('')
+      : '<li class="q-empty">La coda è vuota.<br>Imposta la serie qui sotto e tocca «Aggiungi in coda».</li>';
     list.forEach(paintSerieNumbers);
-    el.addSeries.disabled = list.length >= MAX_SERIES;
-    $('addSeriesText').textContent = list.length >= MAX_SERIES ? 'Massimo ' + MAX_SERIES + ' serie' : 'Aggiungi serie in coda';
+    $('queueLabel').textContent = list.length ? 'Coda · ' + list.length + ' serie' : 'Coda';
+    $('queueHint').hidden = !list.length;
+    renderDraft();
     $('in-sw:prep').value = fieldText(SWIM_FIELDS.prep, state.swim.prep);
     if (refocus) {
       var node = el.seriesList.querySelector(refocus);
@@ -440,29 +497,51 @@
   }
   function revealCard(id) {
     var card = el.seriesList.querySelector('[data-id="' + id + '"]');
-    if (card && card.scrollIntoView) card.scrollIntoView({ block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' });
+    if (card && card.scrollIntoView) card.scrollIntoView({ block: 'nearest', behavior: reduceMotion() ? 'auto' : 'smooth' });
   }
-  function addSeries() {
+  function pushDraft() {
+    var x = cleanSeries(state.swimDraft);
+    state.swim.series.push(x);
+    state.swimDraftDirty = false;
+    openSeries = null;
+    return x;
+  }
+  // The button stays under the finger: the new line appears above it, the card below is the next series.
+  function addDraft() {
     var list = state.swim.series;
     if (list.length >= MAX_SERIES) return;
-    var last = list[list.length - 1], x = cleanSeries(last);
-    list.push(x);
-    renderSwim(); configChanged(); revealCard(x.id);
+    var before = el.addSeries.getBoundingClientRect().top;
+    var x = pushDraft(), number = list.length;
+    renderSwim(); configChanged();
+    window.scrollBy(0, el.addSeries.getBoundingClientRect().top - before);
+    var row = el.seriesList.querySelector('[data-id="' + x.id + '"]');
+    if (row) row.classList.add('just-added');
+    clearTimeout(addFeedbackT);
+    el.addSeries.classList.add('added');
+    el.addSeries.disabled = false;
+    $('addSeriesText').textContent = 'Aggiunta come serie ' + number;
+    addFeedbackT = setTimeout(function () { addFeedbackT = 0; paintAddButton(); }, 1400);
   }
   function seriesAction(act, id) {
     var list = state.swim.series, i = -1;
     list.forEach(function (x, k) { if (x.id === id) i = k; });
     if (i < 0) return;
     var sel = '[data-id="' + id + '"] [data-act="' + act + '"]';
-    if (act === 'up' && i > 0) { list.splice(i - 1, 0, list.splice(i, 1)[0]); renderSwim(sel); configChanged(); }
+    if (act === 'toggle') {
+      openSeries = openSeries === id ? null : id;
+      renderSwim('[data-id="' + id + '"] .q-row');
+      revealCard(id);
+    }
+    else if (act === 'up' && i > 0) { list.splice(i - 1, 0, list.splice(i, 1)[0]); renderSwim(sel); configChanged(); }
     else if (act === 'down' && i < list.length - 1) { list.splice(i + 1, 0, list.splice(i, 1)[0]); renderSwim(sel); configChanged(); }
     else if (act === 'copy' && list.length < MAX_SERIES) {
       var c = cleanSeries(list[i]);
-      list.splice(i + 1, 0, c); renderSwim(); configChanged(); revealCard(c.id);
-    } else if (act === 'del' && list.length > 1) {
-      ask({ title: 'Eliminare la serie ' + (i + 1) + '?', text: zoneByKey(list[i].zone).name + ' · ' + serieSub(list[i]), ok: 'Elimina', danger: true }).then(function (yes) {
+      list.splice(i + 1, 0, c); openSeries = c.id; renderSwim(); configChanged(); revealCard(c.id);
+    } else if (act === 'del') {
+      ask({ title: 'Eliminare la serie ' + (i + 1) + '?', text: zoneByKey(list[i].zone).name + ' · ' + rowSub(list[i]), ok: 'Elimina', danger: true }).then(function (yes) {
         if (!yes) return;
         state.swim.series = state.swim.series.filter(function (x) { return x.id !== id; });
+        if (openSeries === id) openSeries = null;
         renderSwim(); configChanged();
       });
     }
@@ -472,6 +551,12 @@
     x.zone = zone;
     renderSwim('[data-id="' + id + '"] [data-zone="' + zone + '"]');
     configChanged();
+  }
+  function setDraftZone(zone) {
+    if (state.swimDraft.zone === zone) return;
+    state.swimDraft.zone = zone; state.swimDraftDirty = true;
+    renderDraft('[data-zone="' + zone + '"]');
+    save();
   }
   function stripHTML(swim) {
     var list = swim.series;
@@ -557,7 +642,7 @@
       : '<li class="empty">Nessun allenamento salvato.<br>' + (swim ? 'Prepara le serie' : 'Imposta tempi e round') + ', poi tocca «Salva».</li>';
     $('presetLabel').textContent = swim ? 'Da zero' : 'Predefiniti';
     $('presetList').innerHTML = swim
-      ? '<li class="item"><button type="button" class="item-main" data-load="new"><span class="item-name">Nuova sessione</span><span class="item-meta">Svuota la coda e riparti da una serie</span></button></li>'
+      ? '<li class="item"><button type="button" class="item-main" data-load="new"><span class="item-name">Nuova sessione</span><span class="item-meta">Svuota la coda</span></button></li>'
       : PRESETS.map(function (p, i) { return itemHTML('p:' + i, p.name, p.cfg, cp === p, false); }).join('');
   }
 
@@ -597,7 +682,9 @@
       if (o.input) { inp.value = o.input.value || ''; inp.placeholder = o.input.placeholder || ''; }
       $('dlgOk').textContent = o.ok || 'OK';
       $('dlgOk').classList.toggle('danger', !!o.danger);
-      dlg = { resolve: resolve, validate: o.validate, input: !!o.input };
+      $('dlgCancel').textContent = o.cancel || 'Annulla';
+      // Tapping the second button can mean a real choice (false); leaving the dialog is always null.
+      dlg = { resolve: resolve, validate: o.validate, input: !!o.input, cancelValue: o.cancel ? false : null };
       openLayer($('dlg'), o.input ? inp : $('dlgCancel'));
     });
   }
@@ -625,10 +712,17 @@
     FIELDS.forEach(function (f) { state.cfg[f.key] = cfg[f.key]; $('in-' + f.key).value = fieldText(f, cfg[f.key]); });
     configChanged();
   }
-  function loadSwim(cfg) { state.swim = cleanSwim(cfg); renderSwim(); configChanged(); }
+  function loadSwim(cfg) { state.swim = cleanSwim(cfg); openSeries = null; renderSwim(); configChanged(); }
+  function emptyQueue() { loadSwim({ prep: state.swim.prep, series: [] }); lastLoaded.swim = null; closeLib(); }
   function loadKey(key) {
-    if (key === 'new') { loadSwim({ prep: state.swim.prep, series: [makeSeries('ae', 5, 120, 20, 60)] }); lastLoaded.swim = null; }
-    else if (key.indexOf('p:') === 0) { applyCfg(PRESETS[Number(key.slice(2))].cfg); lastLoaded.timer = null; }
+    if (key === 'new') {
+      var n = state.swim.series.length;
+      if (!n || currentSaved()) { emptyQueue(); return; }
+      ask({ title: 'Svuotare la coda?', text: 'Le ' + n + ' serie in coda non sono salvate con un nome.', ok: 'Svuota', danger: true })
+        .then(function (yes) { if (yes) emptyQueue(); });
+      return;
+    }
+    if (key.indexOf('p:') === 0) { applyCfg(PRESETS[Number(key.slice(2))].cfg); lastLoaded.timer = null; }
     else {
       var w = byId(key.slice(2)); if (!w) return;
       if (swimMode()) loadSwim(w.cfg); else applyCfg(w.cfg);
@@ -881,6 +975,31 @@
     var t = elapsed(), i = phaseIndexAt(plan.phases, t), p = plan.phases[i];
     jump(t - p.start > 2000 || i === 0 ? p.start : plan.phases[i - 1].start);
   }
+  // Swimming: a series still in the form must never be dropped without asking.
+  function startPressed() {
+    if (!swimMode()) { startRun(); return; }
+    if (!state.swim.series.length) { pushDraft(); renderSwim(); configChanged(); startRun(); return; }
+    if (!state.swimDraftDirty || state.swim.series.length >= MAX_SERIES) { startRun(); return; }
+    var d = state.swimDraft;
+    ask({
+      title: 'La serie ' + (state.swim.series.length + 1) + ' non è in coda',
+      text: zoneByKey(d.zone).name + ' · ' + rowSub(d),
+      ok: 'Aggiungi e avvia',
+      cancel: 'Avvia senza'
+    }).then(function (add) {
+      if (add === null) return;
+      if (add) { pushDraft(); renderSwim(); configChanged(); }
+      startRun();
+    });
+  }
+  function startRun() {
+    // Ask for real fullscreen (works on Android and desktop; iPhone ignores it, harmless).
+    try {
+      var d = document.documentElement, fs = d.requestFullscreen || d.webkitRequestFullscreen;
+      if (fs) { var r = fs.call(d); if (r && r.catch) r.catch(function () {}); }
+    } catch (e) {}
+    openRun();
+  }
   function openRun() {
     var cur = currentSaved(); if (cur) { cur.used = Date.now(); save(); }
     plan = buildPlan();
@@ -902,7 +1021,7 @@
   if (!themeMeta) { themeMeta = document.createElement('meta'); themeMeta.name = 'theme-color'; document.head.appendChild(themeMeta); }
   var BAR_VAR = {
     prep: '--prep', work: '--work', rest: '--rest', cycleRest: '--cycle', done: '--done', setup: '--bg',
-    pa: '--z-pa', so: '--z-so', ae: '--z-ae', swimPrep: '--swim-prep', seriesRest: '--recover'
+    ve: '--z-ve', pa: '--z-pa', so: '--z-so', ae: '--z-ae', swimPrep: '--swim-prep', seriesRest: '--recover'
   };
   function setBarColor(type) {
     var c = getComputedStyle(document.documentElement).getPropertyValue(BAR_VAR[type] || '--bg').trim();
@@ -922,14 +1041,17 @@
   load();
   buildRows();
   $('rowsSwim').innerHTML = stepperHTML('sw:prep', SWIM_FIELDS.prep, state.swim.prep);
-  wireSteppers($('rowsTime')); wireSteppers($('rowsReps')); wireSteppers($('rowsSwim')); wireSteppers(el.seriesList);
+  wireSteppers($('rowsTime')); wireSteppers($('rowsReps')); wireSteppers($('rowsSwim')); wireSteppers(el.seriesList); wireSteppers(el.draftCard);
   renderSwim();
   setMode(state.mode);
   el.tabTimer.addEventListener('click', function () { setMode('timer'); });
   el.tabSwim.addEventListener('click', function () { setMode('swim'); });
-  el.addSeries.addEventListener('click', addSeries);
+  el.addSeries.addEventListener('click', addDraft);
+  el.draftCard.addEventListener('click', function (e) {
+    var z = e.target.closest('[data-zone]'); if (z) setDraftZone(z.dataset.zone);
+  });
   el.seriesList.addEventListener('click', function (e) {
-    var card = e.target.closest('.serie'); if (!card) return;
+    var card = e.target.closest('.qitem'); if (!card) return;
     var a = e.target.closest('[data-act]'); if (a) { seriesAction(a.dataset.act, card.dataset.id); return; }
     var z = e.target.closest('[data-zone]'); if (z) setSeriesZone(card.dataset.id, z.dataset.zone);
   });
@@ -952,7 +1074,7 @@
     if (err) { $('dlgErr').textContent = err; $('dlgInput').focus(); shake($('dlgForm')); return; }
     dlgEnd(v);
   });
-  $('dlgCancel').addEventListener('click', function () { dlgEnd(null); });
+  $('dlgCancel').addEventListener('click', function () { dlgEnd(dlg ? dlg.cancelValue : null); });
   $('dlg').addEventListener('click', function (e) { if (e.target.classList.contains('backdrop')) dlgEnd(null); });
   $('dlgInput').addEventListener('input', function () { $('dlgErr').textContent = ''; });
   $('done').addEventListener('click', function () { clearTimeout(doneT); $('done').classList.remove('open'); $('done').hidden = true; });
@@ -968,14 +1090,7 @@
   $('optSound').addEventListener('change', function (e) { pulse(e.target); state.sound = e.target.checked; save(); if (!state.sound) soundsCancel(); else audioUnlock(); });
   $('optAwake').addEventListener('change', function (e) { pulse(e.target); state.awake = e.target.checked; save(); if (state.awake) keepAwake(); else letSleep(); });
 
-  $('startBtn').addEventListener('click', function () {
-    // Ask for real fullscreen (works on Android and desktop; iPhone ignores it, harmless).
-    try {
-      var d = document.documentElement, fs = d.requestFullscreen || d.webkitRequestFullscreen;
-      if (fs) { var r = fs.call(d); if (r && r.catch) r.catch(function () {}); }
-    } catch (e) {}
-    openRun();
-  });
+  $('startBtn').addEventListener('click', startPressed);
 
   $('closeBtn').addEventListener('click', function () {
     closeRun();

@@ -54,15 +54,24 @@
 
   <div class="panel" id="panelSwim" role="tabpanel" aria-labelledby="tabSwim" hidden>
     <section class="group">
-      <span class="label">Partenza</span>
-      <div class="rows" id="rowsSwim"></div>
+      <span class="label" id="queueLabel">Coda</span>
+      <ol class="series" id="seriesList"></ol>
+      <p class="q-hint" id="queueHint" hidden>La coda si salva da sola e parte dalla serie 1.</p>
     </section>
     <section class="group">
-      <span class="label">Serie in coda</span>
-      <ol class="series" id="seriesList"></ol>
-      <button type="button" class="add-series" id="addSeries">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg><span id="addSeriesText">Aggiungi serie in coda</span>
-      </button>
+      <span class="label">Prossima serie</span>
+      <div class="serie composer" id="draftCard">
+        <div id="draftBody"></div>
+        <div class="composer-foot">
+          <button type="button" class="add-series" id="addSeries">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg><span id="addSeriesText" aria-live="polite">Aggiungi in coda</span>
+          </button>
+        </div>
+      </div>
+    </section>
+    <section class="group">
+      <span class="label">Partenza</span>
+      <div class="rows" id="rowsSwim"></div>
     </section>
   </div>
 

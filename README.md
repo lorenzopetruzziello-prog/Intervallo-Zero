@@ -20,17 +20,18 @@ I bip sono programmati sull'orologio audio del dispositivo fino a 2,5 secondi pr
 
 ## Sezione Nuoto
 
-Una sessione è una coda di serie che scorrono da sole dalla prima all'ultima. Ogni serie ha etichetta, giri, lavoro, riposo tra i giri e recupero prima della serie dopo (es. 5 × 2:35 e poi 10 × 2:45).
+Una sessione è una coda di serie che scorrono da sole dalla prima all'ultima. Si imposta la serie nel riquadro «Prossima serie», si tocca «Aggiungi in coda» e il riquadro è già pronto per la successiva (es. 5 × 2:35 e poi 10 × 2:45). La coda si salva da sola sul telefono.
 
 | Etichetta | Colore |
 |---|---|
+| Velocità | Rosso |
 | Potenza aerobica | Arancione |
 | Soglia | Giallo |
 | Aerobico | Blu |
 
 - Durante il lavoro tutto lo schermo prende il colore dell'etichetta. Il riposo è verde, il recupero verde smeraldo, la preparazione bianca.
 - Con riposo a 0 il tempo di lavoro diventa il tempo di partenza: un bip a ogni giro, senza pause.
-- Ogni serie si può spostare, duplicare ed eliminare. All'inizio di una serie nuova suona un doppio bip.
+- Toccando una riga della coda si può modificare, spostare, duplicare o eliminare quella serie. All'inizio di una serie nuova suona un doppio bip.
 - Gli allenamenti salvati si caricano toccandoli, oppure si accodano a quelli già presenti con «+ Coda».
 
 Tastiera: spazio = pausa/riprendi, frecce = fase precedente/successiva, Esc = termina.
