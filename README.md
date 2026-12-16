@@ -63,4 +63,4 @@ Dopo aver modificato un file, cambia `VERSION` in `sw.js` (per esempio da `iz-v1
 | `app.js` | Impostazioni, calcolo fasi, orologio, suoni, schermo acceso, interfaccia |
 | `sw.js` | Funzionamento offline |
 | `manifest.webmanifest` | Nome, icona e tutto schermo per l'installazione |
-| `assets/` | Icone e video silenzioso per tenere lo schermo acceso |
+| `assets/` | Icone, font Barlow (licenza OFL) e video silenzioso per tenere lo schermo acceso |

@@ -1,9 +1,12 @@
 /* Intervallo Zero service worker: keeps the app working offline.
    Bump VERSION whenever you change a file so phones pick up the new one. */
-const VERSION = 'iz-v14';
+const VERSION = 'iz-v15';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'assets/keep-awake.mp4',
+  'assets/fonts/barlow-latin-500-normal.woff2', 'assets/fonts/barlow-latin-600-normal.woff2',
+  'assets/fonts/barlow-latin-700-normal.woff2', 'assets/fonts/barlow-condensed-latin-700-normal.woff2',
+  'assets/fonts/barlow-condensed-latin-800-normal.woff2',
   'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/apple-touch-icon.png'
 ];
 // With a weak signal (pool, gym basement) the app must not hang on a white screen:
@@ -40,11 +43,10 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  const isFont = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
-  if (url.origin !== location.origin && !isFont) return;
+  if (url.origin !== location.origin) return;
 
-  // Fonts: cache first, they never change.
-  if (isFont) {
+  // Fonts: saved copy first, they never change (and the first screen waits for them).
+  if (url.pathname.endsWith('.woff2')) {
     e.respondWith(
       caches.match(req).then((hit) => hit || fetch(req).then((res) => { store(req, res); return res; }))
     );

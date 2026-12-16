@@ -1,3 +1,12 @@
+/* Fonts (SIL Open Font License, assets/fonts/OFL.txt). Served by the app itself and preloaded in index.html.
+   font-display: block = the text waits a moment for its own font instead of appearing in the
+   system font and then changing size (that swap looked like the app zooming in and out on opening). */
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 500; font-display: block; src: url(assets/fonts/barlow-latin-500-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 600; font-display: block; src: url(assets/fonts/barlow-latin-600-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 700; font-display: block; src: url(assets/fonts/barlow-latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-style: normal; font-weight: 700; font-display: block; src: url(assets/fonts/barlow-condensed-latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-style: normal; font-weight: 800; font-display: block; src: url(assets/fonts/barlow-condensed-latin-800-normal.woff2) format('woff2'); }
+
 /* Layout: portrait first. Setup = light list with a sticky start button.
    Run = full-screen phase colour, black type, giant digits filling the width, round track, thumb-height controls. */
 :root {
