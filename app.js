@@ -237,7 +237,9 @@
   /* -------------------------- SCREEN AWAKE --------------------------
      1) Screen Wake Lock API.  2) Fallback: a silent looping video.
      Both need a tap first, so we retry on every touch until one holds. */
-  var awake = { lock: null, video: null };
+  // pending: a request is on its way (never ask twice at once, or extra locks leak and the
+  // screen can no longer switch off). quick: locks dropped right after being granted.
+  var awake = { lock: null, pending: false, quick: 0, video: null };
   function videoEl() {
     if (awake.video) return awake.video;
     var v = document.createElement('video');
@@ -250,20 +252,35 @@
   }
   function videoPlay() { try { var p = videoEl().play(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
   function videoPause() { try { if (awake.video) awake.video.pause(); } catch (e) {} }
+  function releaseLock(l) { try { var r = l.release(); if (r && r.catch) r.catch(function () {}); } catch (e) {} }
   function keepAwake() {
-    if (!state.awake || document.visibilityState !== 'visible' || awake.lock) return;
-    if (navigator.wakeLock && navigator.wakeLock.request) {
+    if (!state.awake || document.visibilityState !== 'visible' || awake.lock || awake.pending) return;
+    // Some phones grant the lock and drop it at once, over and over (the screen dims and
+    // brightens): after 3 such drops in a row the silent video takes over.
+    if (navigator.wakeLock && navigator.wakeLock.request && awake.quick < 3) {
+      awake.pending = true;
       navigator.wakeLock.request('screen').then(function (l) {
+        awake.pending = false;
+        if (!state.awake || document.visibilityState !== 'visible') { releaseLock(l); return; }
+        var since = now();
         awake.lock = l; videoPause();
-        // The system can drop the lock (battery saver, tab switch): ask again right away.
-        l.addEventListener('release', function () { awake.lock = null; setTimeout(keepAwake, 300); });
-      }).catch(videoPlay);
+        // The system can drop the lock (battery saver, tab switch): ask again.
+        l.addEventListener('release', function () {
+          if (awake.lock !== l) return; // released on purpose, or an old lock
+          awake.lock = null;
+          awake.quick = document.visibilityState === 'visible' && now() - since < 5000 ? awake.quick + 1 : 0;
+          setTimeout(keepAwake, 300);
+        });
+      }, function () {
+        awake.pending = false;
+        if (state.awake) videoPlay();
+      });
     } else {
       videoPlay();
     }
   }
-  function awakeHolding() { return !!awake.lock || (awake.video && !awake.video.paused); }
-  function letSleep() { try { if (awake.lock) awake.lock.release(); } catch (e) {} awake.lock = null; videoPause(); }
+  function awakeHolding() { return !!awake.lock || awake.pending || !!(awake.video && !awake.video.paused); }
+  function letSleep() { var l = awake.lock; awake.lock = null; if (l) releaseLock(l); videoPause(); }
 
   /* ------------------------------ UI ------------------------------ */
   var $ = function (id) { return document.getElementById(id); };
@@ -651,6 +668,9 @@
   var layers = [];
   function reduceMotion() { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
   function openLayer(wrap, focusEl) {
+    // A layer closed a moment ago may still have its "hide" pending: cancel it, or the
+    // reopened layer (e.g. a second dialog right after the first) is hidden and the app looks frozen.
+    clearTimeout(wrap._hideT);
     layers.push({ wrap: wrap, back: document.activeElement });
     wrap.hidden = false;
     document.body.classList.add('locked');
@@ -664,7 +684,8 @@
     if (i < 0) return;
     var back = layers[i].back; layers.splice(i, 1);
     wrap.classList.remove('open');
-    setTimeout(function () { if (!wrap.classList.contains('open')) wrap.hidden = true; }, reduceMotion() ? 0 : 280);
+    clearTimeout(wrap._hideT);
+    wrap._hideT = setTimeout(function () { if (!wrap.classList.contains('open')) wrap.hidden = true; }, reduceMotion() ? 0 : 280);
     if (!layers.length) document.body.classList.remove('locked');
     if (back && back.focus && document.contains(back)) back.focus({ preventScroll: true });
   }
@@ -674,7 +695,7 @@
   var dlg = null;
   function ask(o) {
     return new Promise(function (resolve) {
-      if (dlg) dlg.resolve(null);
+      if (dlg) dlgEnd(null); // close the old one properly, so the layer stack stays right
       $('dlgTitle').textContent = o.title;
       $('dlgText').textContent = o.text || ''; $('dlgText').hidden = !o.text;
       $('dlgErr').textContent = '';
@@ -692,16 +713,16 @@
   function shake(node) { node.classList.remove('shake'); void node.offsetWidth; node.classList.add('shake'); }
 
   // Confirmation screen: big check that draws itself, then fades away.
-  var doneT = 0;
+  var doneT = 0, doneHideT = 0;
   function done(title, sub) {
     var w = $('done');
     $('doneTitle').textContent = title; $('doneSub').textContent = sub || '';
-    clearTimeout(doneT);
+    clearTimeout(doneT); clearTimeout(doneHideT);
     w.classList.remove('open'); w.hidden = false;
     requestAnimationFrame(function () { requestAnimationFrame(function () { w.classList.add('open'); }); });
     doneT = setTimeout(function () {
       w.classList.remove('open');
-      setTimeout(function () { if (!w.classList.contains('open')) w.hidden = true; }, reduceMotion() ? 0 : 260);
+      doneHideT = setTimeout(function () { if (!w.classList.contains('open')) w.hidden = true; }, reduceMotion() ? 0 : 260);
     }, 1300);
   }
 
@@ -792,7 +813,7 @@
 
   // Steppers: tap = one step, hold = repeat faster. The step lands on release, not on touch:
   // starting a scroll with a finger on a button (browser sends pointercancel) must change nothing.
-  var hold = { t: null, i: null, btn: null, fired: false };
+  var hold = { t: null, i: null, btn: null, fired: false, upT: 0 };
   function holdStop() { clearTimeout(hold.t); clearInterval(hold.i); hold.t = hold.i = hold.btn = null; }
   function wireSteppers(container) {
     container.addEventListener('pointerdown', function (e) {
@@ -805,13 +826,15 @@
     });
     container.addEventListener('pointerup', function (e) {
       var b = hold.btn, tap = b && !hold.fired && e.target.closest('button[data-key]') === b;
+      if (b) hold.upT = Date.now(); // the click that follows was already handled here
       holdStop();
       if (tap) nudge(b.dataset.key, Number(b.dataset.dir));
     });
     ['pointerleave', 'pointercancel'].forEach(function (ev) { container.addEventListener(ev, holdStop); });
     container.addEventListener('click', function (e) {
       var b = e.target.closest('button[data-key]');
-      if (b && e.detail === 0) nudge(b.dataset.key, Number(b.dataset.dir)); // keyboard activation
+      // Keyboard, VoiceOver or Switch Control: a click with no finger/mouse press just before it.
+      if (b && Date.now() - hold.upT > 700) nudge(b.dataset.key, Number(b.dataset.dir));
     });
     container.addEventListener('change', function (e) {
       if (e.target.matches('input[id^="in-"]')) setValue(e.target.id.slice(3), e.target.value);
@@ -901,11 +924,12 @@
     d.style.fontSize = Math.max(24, Math.floor(s)) + 'px';
     fitLen = d.textContent.length;
   }
-  // Long labels ("Potenza aerobica") shrink to stay on one line on narrow phones.
+  // Long labels ("Potenza aerobica", "Pausa ciclo") shrink to stay on one line on narrow phones.
+  // The title box keeps a fixed height (CSS), so the digits below never move or resize when it shrinks.
   function fitPhase() {
     var n = el.phaseName;
     n.style.fontSize = '';
-    if (el.run.hidden || !swimMode() || n.scrollWidth <= n.clientWidth) return;
+    if (el.run.hidden || n.scrollWidth <= n.clientWidth) return;
     n.style.fontSize = Math.floor(parseFloat(getComputedStyle(n).fontSize) * n.clientWidth / n.scrollWidth * 0.98) + 'px';
   }
   function fitRun() { fitPhase(); fitDigits(); }
@@ -977,6 +1001,9 @@
   }
   // Swimming: a series still in the form must never be dropped without asking.
   function startPressed() {
+    // Unlock the audio inside the tap itself: after the confirmation dialog the tap is
+    // "over" and the iPhone would keep the beeps muted.
+    audioUnlock();
     if (!swimMode()) { startRun(); return; }
     if (!state.swim.series.length) { pushDraft(); renderSwim(); configChanged(); startRun(); return; }
     if (!state.swimDraftDirty || state.swim.series.length >= MAX_SERIES) { startRun(); return; }
@@ -992,13 +1019,29 @@
       startRun();
     });
   }
-  function startRun() {
-    // Ask for real fullscreen (works on Android and desktop; iPhone ignores it, harmless).
+  // Opened from the Home Screen icon the app already fills the screen: asking for fullscreen
+  // again only makes the screen flash and jump. In a browser tab it hides the address bar.
+  function installedApp() {
+    var mm = window.matchMedia;
+    return navigator.standalone === true ||
+      !!(mm && (mm('(display-mode: fullscreen)').matches || mm('(display-mode: standalone)').matches));
+  }
+  function enterFullscreen() {
+    if (installedApp()) return;
     try {
       var d = document.documentElement, fs = d.requestFullscreen || d.webkitRequestFullscreen;
       if (fs) { var r = fs.call(d); if (r && r.catch) r.catch(function () {}); }
     } catch (e) {}
+  }
+  function exitFullscreen() {
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) { var r = document.exitFullscreen(); if (r && r.catch) r.catch(function () {}); }
+      else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
+    } catch (e) {}
+  }
+  function startRun() {
     openRun();
+    enterFullscreen();
   }
   function openRun() {
     var cur = currentSaved(); if (cur) { cur.used = Date.now(); save(); }
@@ -1035,6 +1078,8 @@
     clock = { running: false, banked: 0, startedAt: 0 }; finished = false; idx = 0;
     el.run.hidden = true; el.setup.hidden = false; $('startBar').hidden = false;
     delete el.run.dataset.phase; delete el.run.dataset.zone; setBarColor('setup');
+    exitFullscreen(); // also when leaving with Esc
+    reloadIfIdle();   // a new version arrived during the workout
   }
 
   /* ---- Wiring ---- */
@@ -1092,20 +1137,14 @@
 
   $('startBtn').addEventListener('click', startPressed);
 
-  $('closeBtn').addEventListener('click', function () {
-    closeRun();
-    try {
-      if (document.fullscreenElement && document.exitFullscreen) { var r = document.exitFullscreen(); if (r && r.catch) r.catch(function () {}); }
-      else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
-    } catch (e) {}
-  });
+  $('closeBtn').addEventListener('click', closeRun);
   $('playBtn').addEventListener('click', function () { clock.running ? pause() : play(); });
   $('prevBtn').addEventListener('click', skipPrev);
   $('nextBtn').addEventListener('click', skipNext);
 
   document.addEventListener('keydown', function (e) {
     if (el.run.hidden) return;
-    if (e.code === 'Space') { e.preventDefault(); clock.running ? pause() : play(); }
+    if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) clock.running ? pause() : play(); }
     else if (e.key === 'ArrowRight') skipNext();
     else if (e.key === 'ArrowLeft') skipPrev();
     else if (e.key === 'Escape') closeRun();
@@ -1118,20 +1157,35 @@
   window.addEventListener('focus', keepAwake);
   document.addEventListener('pointerdown', function () { if (state.awake && !awake.lock) keepAwake(); }, true);
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState !== 'visible') return;
+    if (document.visibilityState !== 'visible') { awake.quick = 0; return; }
     keepAwake();
-    if (clock.running) loopStart();
+    if (clock.running) {
+      // The phone may have paused the audio clock while the app was in the background:
+      // wake it and queue the beeps again from the real time, so none arrive late or in a burst.
+      audioUnlock(); soundsCancel(); loopStart(); tick();
+    }
+  });
+  // iPhone: a two-finger pinch zooms the whole app and leaves it zoomed. It is an app, not a page.
+  ['gesturestart', 'gesturechange'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) { e.preventDefault(); }, { passive: false });
   });
 
   /* ---- Offline / installable app ---- */
-  // When a new version is published, install it and reload once so the phone
-  // never keeps showing an old copy. Never reloads in the middle of a workout.
+  // When a new version is published it is installed in the background, and the page reloads
+  // only while it is out of sight (app in the background), never in front of the user
+  // (that was the flash right after opening the app) and never during a workout.
+  // The files on screen are already the newest: the service worker fetches them from the network first.
+  var reloadPending = false, reloading = false;
+  function reloadIfIdle() {
+    if (!reloadPending || reloading || !el.run.hidden || document.visibilityState !== 'hidden') return;
+    reloading = true; location.reload();
+  }
+  document.addEventListener('visibilitychange', reloadIfIdle);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    var hadController = !!navigator.serviceWorker.controller, reloading = false;
+    var hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', function () {
-      if (!hadController || reloading) { hadController = true; return; }
-      if (!el.run.hidden) return; // mid-workout: the new version applies next time the app opens
-      reloading = true; location.reload();
+      if (!hadController) { hadController = true; return; }
+      reloadPending = true; reloadIfIdle();
     });
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {

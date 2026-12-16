@@ -29,6 +29,16 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
+/* No zoom, no jumps:
+   - text-size-adjust: the iPhone enlarges the text when the phone is turned sideways;
+   - touch-action: manipulation: a quick double tap (e.g. on Avvia or Salva) no longer zooms the page;
+   - overscroll-behavior: dragging down no longer reloads the page (Android) or bounces the whole screen. */
+html {
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+  touch-action: manipulation;
+  overscroll-behavior: none;
+}
+body { overscroll-behavior: none; }
 body {
   margin: 0;
   background: var(--bg);
@@ -93,7 +103,7 @@ button, input { font: inherit; color: inherit; }
    One look for all three: dim backdrop, content slides or scales in. */
 body.locked { overflow: hidden; }
 .layer { position: fixed; inset: 0; z-index: 30; display: flex; }
-.backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.42); opacity: 0; transition: opacity .25s ease; }
+.backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.42); opacity: 0; transition: opacity .25s ease; touch-action: none; }
 .layer.open .backdrop { opacity: 1; }
 
 .sheet-layer { align-items: flex-end; justify-content: center; }
@@ -246,6 +256,8 @@ body.locked { overflow: hidden; }
   padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
   padding-block: calc(12px + env(safe-area-inset-top, 0px)) calc(18px + env(safe-area-inset-bottom, 0px));
   display: flex;
+  /* Nothing to scroll or zoom here: wet or sweaty fingers must not pinch, drag or reload the screen. Taps still work. */
+  touch-action: none;
 }
 .run[data-phase="work"] { --phase: var(--work); }
 .run[data-phase="rest"] { --phase: var(--rest); }
@@ -267,14 +279,21 @@ body.locked { overflow: hidden; }
 .remain { text-align: right; line-height: 1.1; }
 .remain b { display: block; font-family: var(--num); font-weight: 700; font-size: 1.6rem; font-variant-numeric: tabular-nums; }
 
-.phase { grid-area: phase; margin: 0; text-align: center; font-family: var(--num); font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; line-height: 1; font-size: clamp(2.4rem, 13vw, 4.2rem); }
+/* --ph is the title size. The box keeps that height even when a long label is shrunk to fit,
+   so the digits below never jump up and down at each phase change. */
+.phase {
+  --ph: clamp(2.4rem, 13vw, 4.2rem);
+  grid-area: phase; margin: 0; text-align: center; font-family: var(--num); font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em;
+  font-size: var(--ph); height: var(--ph); line-height: var(--ph); white-space: nowrap;
+}
 
 .clock { grid-area: clock; min-height: 0; container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
 .digits {
   font-family: var(--num); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 0.85; letter-spacing: -0.01em;
   font-size: 30vw; white-space: nowrap;
 }
-.next { font-weight: 700; font-size: 1.15rem; min-height: 1.3em; text-align: center; }
+/* One line only: if it wrapped to two lines the digits would no longer fit and would overlap the title. */
+.next { font-weight: 700; font-size: 1.15rem; min-height: 1.3em; max-width: 100%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .track { grid-area: track; display: flex; gap: 4px; height: 14px; }
 .seg { flex: 1; min-width: 0; border-radius: 4px; background: var(--shade-2); overflow: hidden; }
@@ -313,7 +332,7 @@ body.locked { overflow: hidden; }
   #closeBtn { grid-area: close; width: 40px; height: 40px; }
   .remain { grid-area: remain; align-self: center; }
   .remain b { font-size: 1.3rem; }
-  .phase { align-self: center; font-size: clamp(1.3rem, 7vh, 2rem); }
+  .phase { align-self: center; --ph: clamp(1.3rem, 7vh, 2rem); }
   .next, .stats { display: none; }
   .track { height: 8px; }
   .controls { grid-template-columns: 1fr; grid-template-rows: 1fr 1.5fr 1fr; gap: 8px; min-height: 0; }
@@ -408,12 +427,12 @@ button:disabled.save-btn { opacity: .4; cursor: default; }
 .run[data-phase="work"][data-zone="pa"] { --phase: var(--z-pa); }
 .run[data-phase="work"][data-zone="so"] { --phase: var(--z-so); }
 .run[data-phase="work"][data-zone="ae"] { --phase: var(--z-ae); }
-.run.swim .phase { font-size: clamp(1.9rem, 10.5vw, 4.2rem); white-space: nowrap; }
+.run.swim .phase { --ph: clamp(1.9rem, 10.5vw, 4.2rem); }
 .phase-x { display: none; }
 .next-dot { display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.35em; border-radius: 3px; background: var(--c); box-shadow: 0 0 0 2px var(--ink); vertical-align: -0.05em; }
 .track.dense { gap: 2px; }
 .track.dense .seg { border-radius: 1px; }
 @media (orientation: landscape) and (max-height: 600px) {
-  .run.swim .phase { font-size: clamp(1.3rem, 7vh, 2rem); }
+  .run.swim .phase { --ph: clamp(1.3rem, 7vh, 2rem); }
   .phase-x { display: inline; } /* stats are hidden here: keep the lap count in the title */
 }
