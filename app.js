@@ -166,15 +166,20 @@
                   + (performance.now() − moment of the last start).
      performance.now() is a monotonic high-resolution counter: redraw
      timing can be late, the measured time cannot drift. */
-  var clock = { running: false, banked: 0, startedAt: 0 };
+  var clock = { running: false, banked: 0, startedAt: 0, startedWall: 0 };
   var finished = false;
   var idx = 0;
 
   function now() { return performance.now(); }
-  function elapsed() { return clock.banked + (clock.running ? now() - clock.startedAt : 0); }
-  function clockStart() { if (!clock.running) { clock.running = true; clock.startedAt = now(); } }
+  // performance.now() stops while the phone sleeps (screen locked with the side button):
+  // the wall clock keeps going, so the larger of the two is the real time since the start.
+  function sinceStart() { return Math.max(now() - clock.startedAt, Date.now() - clock.startedWall); }
+  function elapsed() { return clock.banked + (clock.running ? sinceStart() : 0); }
+  function clockMark() { clock.startedAt = now(); clock.startedWall = Date.now(); }
+  function clockStart() { if (!clock.running) { clock.running = true; clockMark(); } }
   function clockStop() { if (clock.running) { clock.banked = elapsed(); clock.running = false; } }
-  function clockSet(ms) { clock.banked = ms; if (clock.running) clock.startedAt = now(); }
+  function clockSet(ms) { clock.banked = ms; if (clock.running) clockMark(); }
+  function clockReset() { clock = { running: false, banked: 0, startedAt: 0, startedWall: 0 }; finished = false; idx = 0; }
 
   /* ----------------------------- SOUND -----------------------------
      Beeps are queued on the audio hardware clock up to 2.5 s ahead,
@@ -216,7 +221,9 @@
     audio.voices = []; audio.queued = {};
   }
   function soundsQueue(el) {
-    if (!state.sound || !audio.ctx || !clock.running) return;
+    // While the phone keeps the audio asleep its clock is frozen: beeps queued now would all
+    // come out together later. Wait until it runs (the next tick queues them).
+    if (!state.sound || !audio.ctx || audio.ctx.state !== 'running' || !clock.running) return;
     var horizon = el + LOOKAHEAD, ph = plan.phases;
     for (var i = idx; i < ph.length; i++) {
       var p = ph[i];
@@ -674,9 +681,13 @@
     layers.push({ wrap: wrap, back: document.activeElement });
     wrap.hidden = false;
     document.body.classList.add('locked');
+    // A text field gets the focus right away, still inside the tap: only then does the
+    // iPhone open the keyboard (later, it needs a second tap on the field).
+    var typing = focusEl && focusEl.tagName === 'INPUT';
+    if (typing) focusEl.focus({ preventScroll: true });
     requestAnimationFrame(function () { requestAnimationFrame(function () {
       wrap.classList.add('open');
-      if (focusEl) focusEl.focus({ preventScroll: true });
+      if (focusEl && !typing) focusEl.focus({ preventScroll: true });
     }); });
   }
   function closeLayer(wrap) {
@@ -819,6 +830,10 @@
     container.addEventListener('pointerdown', function (e) {
       var b = e.target.closest('button[data-key]'); if (!b) return;
       e.preventDefault();
+      // A number typed but not confirmed yet must count before the step (typed 45, then + = 50).
+      // preventDefault keeps the focus in the field, so confirm it by hand (this also closes the keyboard).
+      var a = document.activeElement;
+      if (a && a.tagName === 'INPUT' && a.id.indexOf('in-') === 0) a.blur();
       var k = b.dataset.key, d = Number(b.dataset.dir);
       holdStop();
       hold.btn = b; hold.fired = false;
@@ -831,6 +846,9 @@
       if (tap) nudge(b.dataset.key, Number(b.dataset.dir));
     });
     ['pointerleave', 'pointercancel'].forEach(function (ev) { container.addEventListener(ev, holdStop); });
+    // A notification or app switch while holding a button: the finger lift never arrives, stop repeating.
+    window.addEventListener('blur', holdStop);
+    document.addEventListener('visibilitychange', holdStop);
     container.addEventListener('click', function (e) {
       var b = e.target.closest('button[data-key]');
       // Keyboard, VoiceOver or Switch Control: a click with no finger/mouse press just before it.
@@ -951,6 +969,9 @@
      the clock, they never advance it. */
   var loop = { raf: 0, worker: null };
   function tick() {
+    // A late tick (worker message already on its way) after the workout was closed must not
+    // repaint it, or the setup screen gets the phase colour.
+    if (el.run.hidden) return;
     var t = elapsed();
     if (clock.running && t >= plan.total) { complete(); return; }
     if (!finished) idx = phaseIndexAt(plan.phases, t);
@@ -1046,7 +1067,8 @@
   function openRun() {
     var cur = currentSaved(); if (cur) { cur.used = Date.now(); save(); }
     plan = buildPlan();
-    clock = { running: false, banked: 0, startedAt: 0 }; finished = false; idx = 0;
+    clockReset();
+    runOpenedAt = now();
     trackSeries = null;
     buildTrack(swimMode() ? state.swim.series[0].rounds : state.cfg.rounds);
     if (swimMode()) trackSeries = 0;
@@ -1075,7 +1097,7 @@
 
   function closeRun() {
     clockStop(); soundsCancel(); loopStop();
-    clock = { running: false, banked: 0, startedAt: 0 }; finished = false; idx = 0;
+    clockReset();
     el.run.hidden = true; el.setup.hidden = false; $('startBar').hidden = false;
     delete el.run.dataset.phase; delete el.run.dataset.zone; setBarColor('setup');
     exitFullscreen(); // also when leaving with Esc
@@ -1137,10 +1159,14 @@
 
   $('startBtn').addEventListener('click', startPressed);
 
-  $('closeBtn').addEventListener('click', closeRun);
-  $('playBtn').addEventListener('click', function () { clock.running ? pause() : play(); });
-  $('prevBtn').addEventListener('click', skipPrev);
-  $('nextBtn').addEventListener('click', skipNext);
+  // The workout screen opens right where the finger is: the second tap of a quick double tap
+  // on Avvia would land on pause / next / close. Taps in the first moment after opening are ignored.
+  var runOpenedAt = -1e9;
+  function runTap(fn) { return function () { if (!el.run.hidden && now() - runOpenedAt > 600) fn(); }; }
+  $('closeBtn').addEventListener('click', runTap(closeRun));
+  $('playBtn').addEventListener('click', runTap(function () { clock.running ? pause() : play(); }));
+  $('prevBtn').addEventListener('click', runTap(skipPrev));
+  $('nextBtn').addEventListener('click', runTap(skipNext));
 
   document.addEventListener('keydown', function (e) {
     if (el.run.hidden) return;
