@@ -1,13 +1,13 @@
 /* Intervallo Zero service worker: keeps the app working offline.
    Bump VERSION whenever you change a file so phones pick up the new one. */
-const VERSION = 'iz-v15';
+const VERSION = 'iz-v16';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'assets/keep-awake.mp4',
   'assets/fonts/barlow-latin-500-normal.woff2', 'assets/fonts/barlow-latin-600-normal.woff2',
   'assets/fonts/barlow-latin-700-normal.woff2', 'assets/fonts/barlow-condensed-latin-700-normal.woff2',
   'assets/fonts/barlow-condensed-latin-800-normal.woff2',
-  'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/apple-touch-icon.png'
+  'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/icon-maskable-512.png', 'assets/icons/apple-touch-icon.png'
 ];
 // With a weak signal (pool, gym basement) the app must not hang on a white screen:
 // after this long the saved copy is shown, and the network answer still refreshes it.
